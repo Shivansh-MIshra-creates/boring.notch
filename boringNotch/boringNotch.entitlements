@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<key>com.apple.security.automation.apple-events</key>
@@ -29,6 +31,12 @@
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spki</string>
+		<string>theboringteam.boringnotch-spks</string>
+		<string>theboringteam.boringnotch-spki</string>
+		<string>org.sparkle-project.Sparkle.Autoupdate</string>
+		<string>org.sparkle-project.Sparkle.Downloader</string>
+		<string>org.sparkle-project.Sparkle.InstallerConnection</string>
+		<string>org.sparkle-project.Sparkle.InstallerStatus</string>
 	</array>
 </dict>
 </plist>

@@ -115,6 +115,8 @@ jobs:
             echo "::error::xcodebuild failed with exit code $status (full log in build-log artifact)"
             exit "$status"
           fi
+          if grep -E "built for newer version|building for macOS.*but linking" build.log; then
+            echo "::error::built-for-newer-version warning present"; exit 1; fi
           echo "Build succeeded."
           grep -c "warning:" build.log || true
 
@@ -132,14 +134,11 @@ jobs:
           echo "APP=$APP" >> "$GITHUB_ENV"
           echo "Found app: $APP"
 
-          # Dynamic Island Air: bundled mediaremote-adapter binaries are
-          # minos 15.0 and cannot load on Monterey; the fork uses direct
-          # MediaRemote on macOS < 15, so exclude them from the app bundle
-          # (source stays in repo for GPL).
-          rm -rf "$APP/Contents/Frameworks/MediaRemoteAdapter.framework" \
-                 "$APP/Contents/MacOS/MediaRemoteAdapterTestClient" \
-                 "$APP/Contents/Resources/MediaRemoteAdapterTestClient" 2>/dev/null || true
-          find "$APP" -name "MediaRemoteAdapter*" -print -exec rm -rf {} + 2>/dev/null || true
+          # MediaRemoteAdapter (minos 15) is unlinked/unembedded in the
+          # project (direct MediaRemote on macOS < 15). Never delete bundle
+          # frameworks post-build: hard-linked @rpath deps must resolve.
+          if find "$APP" -name "MediaRemoteAdapter*" | grep -q .; then
+            echo "::error::MediaRemoteAdapter present in bundle but unlinked"; exit 1; fi
 
           # Ad-hoc sign inside-out, app last WITH entitlements + hardened runtime.
           find "$APP/Contents" \( -name "*.framework" -o -name "*.xpc" -o -name "*.app" \) -print0 |
@@ -179,6 +178,40 @@ jobs:
             exit 1
           fi
           echo "Verified: universal ($ARCHS_OUT), minos 12.0, ad-hoc signed."
+
+          # Gate: every @rpath load command of main binary must resolve in bundle.
+          echo "otool -L:"; otool -L "$BIN"
+          FAIL=0
+          while read -r dep; do
+            case "$dep" in
+              @rpath/*)
+                rel="${dep#@rpath/}"
+                if [ ! -e "$APP/Contents/Frameworks/$rel" ] && [ ! -e "$APP/Contents/MacOS/$rel" ]; then
+                  echo "::error::Unresolved @rpath dependency: $dep"; FAIL=1; fi;;
+              @executable_path/*)
+                rel="${dep#@executable_path/}"
+                [ -e "$APP/Contents/MacOS/$rel" ] || { echo "::error::Unresolved dep: $dep"; FAIL=1; };;
+            esac
+          done < <(otool -L "$BIN" | tail -n +2 | awk '{print $1}')
+          [ "$FAIL" -eq 0 ] || exit 1
+          echo "All @rpath dependencies resolve."
+
+      - name: Launch smoke test (dyld must not abort)
+        shell: bash
+        run: |
+          set -uo pipefail
+          EXEC_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          open "$APP" || true
+          sleep 8
+          if pgrep -x "$EXEC_NAME" >/dev/null; then
+            echo "Launch smoke PASS: $EXEC_NAME running"
+            pkill -x "$EXEC_NAME" || true
+          else
+            echo "::error::App not running 8s after launch (dyld/crash?)"
+            ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head
+            cat "$(ls -t ~/Library/Logs/DiagnosticReports/*"$EXEC_NAME"* 2>/dev/null | head -1)" 2>/dev/null | head -60 || true
+            exit 1
+          fi
 
       - name: Create DMG
         shell: bash
