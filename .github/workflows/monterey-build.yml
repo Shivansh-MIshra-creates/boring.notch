@@ -21,6 +21,7 @@ name: Monterey Build (Dynamic Island Air)
   push:
     branches:
       - monterey-air
+      - monterey-air-b
 
 permissions:
   contents: write # only used by the optional release step (gh release)
